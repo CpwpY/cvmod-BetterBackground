@@ -1,0 +1,8 @@
+﻿{
+    "mod_name": "BetterBackground",
+    "display_name": "背景与装扮",
+    "version": "1.0.0",
+    "author": "CPY",
+    "description": "上传图片替换比赛环境背景（本地显示，可选压暗），并一键屏蔽场上其他玩家的游戏内装扮（Accessory）；设置 → 显示 → 背景与装扮。需要游戏 0.70 及以上。",
+    "aux_script": "BetterBackground.gd"
+}
