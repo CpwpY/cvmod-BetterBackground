@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## BetterBackground — 背景与装扮（0.70+）
 ##
 ## 功能：
@@ -36,6 +36,7 @@ var _dim_label: Label
 var _hide_check: CheckBox
 var _status_label: Label
 var _file_dialog: FileDialog
+var _drop_connected := false
 
 
 func apply(_mod_root: String) -> void:
@@ -54,6 +55,7 @@ func reset() -> void:
 	_restore_accessories()
 	_close_ui()
 	_close_file_dialog()
+	_disconnect_window_drop()
 	_remove_background_layer()
 	if is_instance_valid(_settings_btn):
 		var parent = _settings_btn.get_parent()
@@ -361,7 +363,7 @@ func _ensure_ui() -> void:
 	root.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(780, 560)
+	panel.custom_minimum_size = Vector2(780, 600)
 	center.add_child(panel)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.10, 0.11, 0.14, 0.98)
@@ -404,8 +406,8 @@ func _ensure_ui() -> void:
 	row.add_theme_constant_override("separation", 10)
 	vbox.add_child(row)
 	var pick_btn := Button.new()
-	pick_btn.text = "选择图片..."
-	pick_btn.custom_minimum_size = Vector2(130, 44)
+	pick_btn.text = "上传背景图片（打开系统图库/图片文件夹）"
+	pick_btn.custom_minimum_size = Vector2(330, 44)
 	pick_btn.focus_mode = Control.FOCUS_NONE
 	pick_btn.add_theme_font_size_override("font_size", 18)
 	pick_btn.pressed.connect(_open_file_dialog)
@@ -427,6 +429,12 @@ func _ensure_ui() -> void:
 	close_btn.add_theme_font_size_override("font_size", 18)
 	close_btn.pressed.connect(_close_ui)
 	row.add_child(close_btn)
+	var pick_hint := Label.new()
+	pick_hint.text = "支持 JPG/PNG/WEBP；也可以把图片从资源管理器/相册直接拖进游戏窗口当背景。上传后复制到本地并立即生效。"
+	pick_hint.add_theme_font_size_override("font_size", 13)
+	pick_hint.modulate = Color(1, 1, 1, 0.6)
+	pick_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(pick_hint)
 	var dim_row := HBoxContainer.new()
 	dim_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(dim_row)
@@ -474,9 +482,11 @@ func _open_ui() -> void:
 		_hide_check.set_pressed_no_signal(_hide_others)
 	_ui_layer.visible = true
 	_ui_open = true
+	_connect_window_drop()
 
 
 func _close_ui() -> void:
+	_disconnect_window_drop()
 	_close_file_dialog()
 	if is_instance_valid(_ui_layer):
 		_ui_layer.visible = false
@@ -494,20 +504,60 @@ func _set_status(text: String) -> void:
 		_status_label.text = text
 
 
-# ============================ 文件选择 ============================
+# ============================ 文件选择（与 BetterModMaker 一致） ============================
+
+func _connect_window_drop() -> void:
+	if _drop_connected:
+		return
+	var w := get_window()
+	if w != null and not w.files_dropped.is_connected(_on_files_dropped):
+		w.files_dropped.connect(_on_files_dropped)
+		_drop_connected = true
+
+
+func _disconnect_window_drop() -> void:
+	if not _drop_connected:
+		return
+	var w := get_window()
+	if w != null and w.files_dropped.is_connected(_on_files_dropped):
+		w.files_dropped.disconnect(_on_files_dropped)
+	_drop_connected = false
+
+
+func _on_files_dropped(files: PackedStringArray) -> void:
+	if not _ui_open or not is_instance_valid(_ui_layer) or not _ui_layer.visible:
+		return
+	for f in files:
+		var ext := str(f).get_extension().to_lower()
+		if ext in ["png", "jpg", "jpeg", "webp"]:
+			if _set_background_from_external(str(f)):
+				_set_status("已从拖入的图片设置背景：" + str(f).get_file())
+			return
+	_set_status("拖入的不是图片：请从资源管理器/相册拖 JPG/PNG/WEBP 图片进来")
+
 
 func _open_file_dialog() -> void:
 	if not is_instance_valid(_file_dialog):
 		_file_dialog = FileDialog.new()
-		_file_dialog.title = "选择背景图片（PNG / JPG / WEBP）"
-		_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-		_file_dialog.filters = PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp ; 图片文件"])
-		_file_dialog.use_native_dialog = false
 		_file_dialog.file_selected.connect(_on_file_selected)
 		get_tree().root.add_child(_file_dialog)
-	if is_instance_valid(_file_dialog):
-		_file_dialog.popup_centered_ratio(0.72)
+	# 和 BetterModMaker 一样：优先用系统原生文件选择器，默认打开 Windows「图片/相册」文件夹；
+	# headless 测试时退回 Godot 内置对话框。
+	_file_dialog.use_native_dialog = DisplayServer.get_name() != "headless"
+	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_file_dialog.title = "选择背景图片（系统图库 / 图片文件夹，PNG/JPG/WEBP）"
+	_file_dialog.filters = PackedStringArray([
+		"*.png, *.jpg, *.jpeg, *.webp ; 图片文件（PNG/JPG/WEBP）",
+		"*.jpg, *.jpeg ; JPG 图片",
+		"*.png ; PNG 图片",
+		"*.* ; 所有文件",
+	])
+	var pics := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	if pics.is_empty() or not DirAccess.dir_exists_absolute(pics):
+		pics = "D:/"
+	_file_dialog.current_dir = pics
+	_file_dialog.popup_centered_ratio(0.72)
 
 
 func _close_file_dialog() -> void:
