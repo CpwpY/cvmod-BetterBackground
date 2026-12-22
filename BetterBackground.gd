@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## BetterBackground — 背景与装扮（0.70+）
 ##
 ## 功能：
@@ -53,9 +53,7 @@ func reset() -> void:
 	_booted = false
 	set_process(false)
 	_restore_accessories()
-	_close_ui()
-	_close_file_dialog()
-	_disconnect_window_drop()
+	_dispose_ui()
 	_remove_background_layer()
 	if is_instance_valid(_settings_btn):
 		var parent = _settings_btn.get_parent()
@@ -67,8 +65,7 @@ func reset() -> void:
 
 
 func uninstall(_mod_root: String) -> void:
-	_restore_accessories()
-	_remove_background_layer()
+	reset()
 	if FileAccess.file_exists(CONFIG_PATH):
 		DirAccess.remove_absolute(CONFIG_PATH)
 	if not _background_file.is_empty() and _background_file.begins_with(BG_DIR):
@@ -491,6 +488,21 @@ func _close_ui() -> void:
 	if is_instance_valid(_ui_layer):
 		_ui_layer.visible = false
 	_ui_open = false
+
+
+func _dispose_ui() -> void:
+	_close_ui()
+	if is_instance_valid(_ui_layer):
+		_ui_layer.queue_free()
+	_ui_layer = null
+	_preview = null
+	_dim_slider = null
+	_dim_label = null
+	_hide_check = null
+	_status_label = null
+	if is_instance_valid(_file_dialog):
+		_file_dialog.queue_free()
+	_file_dialog = null
 
 
 func _update_preview() -> void:
