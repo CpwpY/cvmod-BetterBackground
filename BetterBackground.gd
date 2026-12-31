@@ -20,6 +20,7 @@ var _booted := false
 var _background_file := ""
 var _dim := 0.30
 var _hide_others := false
+var _bb_hidden_nodes: Dictionary = {}
 var _bg_texture: Texture2D = null
 
 var _bg_layer: CanvasLayer
@@ -284,20 +285,51 @@ func _load_texture(path: String) -> Texture2D:
 # ============================ 屏蔽其他玩家装扮 ============================
 
 func _apply_hide_others(enabled: bool) -> void:
+	if not enabled:
+		_restore_bb_hidden_nodes()
+		return
 	if not is_instance_valid(Game):
 		return
 	var players = Game.get("players")
 	if not (players is Array):
 		return
 	var self_player = Game.get("cur_player")
+	var active_ids: Dictionary = {}
 	for p in players:
 		if p == null or not is_instance_valid(p):
 			continue
 		var an = p.get("accessory_node")
 		if an == null or not is_instance_valid(an):
 			continue
-		if an is CanvasItem:
-			an.visible = not (enabled and p != self_player)
+		if not (an is CanvasItem):
+			continue
+		var nid: int = an.get_instance_id()
+		if p == self_player:
+			# 自己只撤销 BB 曾经隐藏过的节点；尊重皮肤等其它 mod 对自身装扮的显隐决定。
+			if _bb_hidden_nodes.has(nid):
+				(an as CanvasItem).visible = true
+				_bb_hidden_nodes.erase(nid)
+			continue
+		active_ids[nid] = true
+		if (an as CanvasItem).visible:
+			(an as CanvasItem).visible = false
+			_bb_hidden_nodes[nid] = an
+	# 换人/离场后，BB 之前隐藏但现已不是“其他玩家”的节点恢复显示；其它 mod 原本隐藏的节点不归 BB 管。
+	for nid in _bb_hidden_nodes.keys():
+		if active_ids.has(nid):
+			continue
+		var hidden = _bb_hidden_nodes[nid]
+		if is_instance_valid(hidden) and hidden is CanvasItem:
+			(hidden as CanvasItem).visible = true
+		_bb_hidden_nodes.erase(nid)
+
+
+func _restore_bb_hidden_nodes() -> void:
+	for nid in _bb_hidden_nodes.keys():
+		var an = _bb_hidden_nodes[nid]
+		if is_instance_valid(an) and an is CanvasItem:
+			(an as CanvasItem).visible = true
+	_bb_hidden_nodes.clear()
 
 
 func _restore_accessories() -> void:
